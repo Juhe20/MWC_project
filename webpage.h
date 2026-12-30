@@ -25,6 +25,12 @@ const char INDEX_HTML[] PROGMEM = R"HTML(
     }
     .app { width: 100%; max-width: 470px; margin: 0 auto; }
     header { display: flex; align-items: center; gap: 13px; margin: 12px 4px 25px; }
+    .header-content { flex: 1; }
+    .test-button {
+      padding: 8px 10px; border: 1px solid var(--border); border-radius: 12px;
+      background: var(--card); color: var(--text); font: inherit; font-size: 12px;
+      font-weight: 700; cursor: pointer;
+    }
     .logo {
       width: 48px; height: 48px; flex: 0 0 48px; display: grid; place-items: center;
       border: 2px solid var(--text); border-radius: 12px; font-size: 25px; font-weight: 700;
@@ -40,6 +46,12 @@ const char INDEX_HTML[] PROGMEM = R"HTML(
     .status { margin: 10px 0 5px; color: var(--accent); font-size: clamp(36px, 10vw, 48px); font-weight: 800; line-height: 1.1; }
     .count { margin: 5px 0; font-size: clamp(23px, 6vw, 29px); font-weight: 750; }
     .subtext { margin-top: 7px; color: var(--muted); font-size: 16px; }
+    .destination { margin-top: 20px; color: var(--muted); font-size: 15px; }
+    .destination select {
+      margin-left: 6px; padding: 7px 10px; border: 1px solid var(--border);
+      border-radius: 9px; background: var(--card); color: var(--text); font: inherit;
+    }
+    .eta { margin: 12px 0 0; font-size: 16px; font-weight: 650; line-height: 1.5; white-space: pre-line; }
     .tip { margin: 18px 0; padding: 17px 15px; border-radius: 25px; background: var(--tip); text-align: center; font-size: 15px; font-weight: 700; }
     .chart-card { margin-top: 18px; padding: 18px 16px 15px; border-radius: 25px; background: var(--card); box-shadow: 0 8px 26px rgba(13, 91, 79, 0.05); }
     .chart-title { margin: 0 0 17px; font-size: 17px; font-weight: 750; }
@@ -71,7 +83,10 @@ const char INDEX_HTML[] PROGMEM = R"HTML(
   <main class="app">
     <header>
       <div class="logo" aria-hidden="true">&#8597;</div>
-      <div class="brand">Elevator Tracker</div>
+      <div class="header-content">
+        <div class="brand">Elevator Tracker</div>
+      </div>
+      <button class="test-button" id="crowd-test" type="button" aria-label="Cycle crowd status test mode">Test: Live</button>
     </header>
 
     <section class="main-card">
@@ -85,6 +100,17 @@ const char INDEX_HTML[] PROGMEM = R"HTML(
       <div class="status" id="traffic-status">Starting</div>
       <div class="count"><span id="active-device-count">--</span> active devices</div>
       <div class="subtext">Detected near the elevator</div>
+      <label class="destination" for="destination-floor">
+        Going to floor
+        <select id="destination-floor">
+          <option value="" selected disabled>Select floor</option>
+          <option value="2">2</option>
+          <option value="3">3</option>
+          <option value="4">4</option>
+          <option value="5">5</option>
+        </select>
+      </label>
+      <p class="eta" id="arrival-estimate" aria-live="polite"></p>
     </section>
 
     <div class="tip">Tip: Check whether the stairs are quicker if you're in a hurry.</div>
@@ -110,6 +136,57 @@ const char INDEX_HTML[] PROGMEM = R"HTML(
     const statusElement = document.getElementById("traffic-status");
     const updatedElement = document.getElementById("last-updated");
     const chartElement = document.getElementById("activity-chart");
+    const crowdTestButton = document.getElementById("crowd-test");
+    const destinationFloor = document.getElementById("destination-floor");
+    const arrivalEstimate = document.getElementById("arrival-estimate");
+    const crowdStates = ["live", "normal", "busy", "crowded"];
+    let crowdTestMode = "live";
+    let liveStatus = "normal";
+
+    function formatDuration(seconds) {
+      const minutes = Math.floor(seconds / 60);
+      const remainingSeconds = seconds % 60;
+      if (minutes === 0) return remainingSeconds + " seconds";
+      if (remainingSeconds === 0) return minutes + (minutes === 1 ? " minute" : " minutes");
+      return minutes + " min " + remainingSeconds + " sec";
+    }
+
+    function updateArrivalEstimate() {
+      if (!destinationFloor.value) {
+        arrivalEstimate.textContent = "Select a floor to see the estimated times.";
+        return;
+      }
+
+      const floor = Number(destinationFloor.value);
+      const status = crowdTestMode === "live" ? liveStatus : crowdTestMode;
+      const floorTravelSeconds = (floor - 1) * 8;
+      const elevatorEstimate = status === "crowded"
+        ? "+2 min"
+        : formatDuration(floorTravelSeconds + (status === "busy" ? 32 * 2 : 0));
+      const stairsSeconds = (floor - 1) * 15;
+      arrivalEstimate.textContent = "Estimated time with elevator: " + elevatorEstimate +
+        "\nEstimated time with stairs: " + formatDuration(stairsSeconds);
+    }
+
+    function updateDisplayedStatus() {
+      const displayedStatus = crowdTestMode === "live" ? liveStatus : crowdTestMode;
+      document.body.className = displayedStatus;
+      if (displayedStatus === "crowded") statusElement.textContent = "Crowded";
+      else if (displayedStatus === "busy") statusElement.textContent = "Busy";
+      else statusElement.textContent = "Normal";
+      updateArrivalEstimate();
+    }
+
+    crowdTestButton.addEventListener("click", () => {
+      const currentIndex = crowdStates.indexOf(crowdTestMode);
+      crowdTestMode = crowdStates[(currentIndex + 1) % crowdStates.length];
+      crowdTestButton.textContent = crowdTestMode === "live"
+        ? "Test: Live"
+        : "Test: " + crowdTestMode.charAt(0).toUpperCase() + crowdTestMode.slice(1);
+      updateDisplayedStatus();
+    });
+
+    destinationFloor.addEventListener("change", updateArrivalEstimate);
 
     function updateChart(values) {
       chartElement.innerHTML = "";
@@ -150,12 +227,8 @@ const char INDEX_HTML[] PROGMEM = R"HTML(
         const data = await response.json();
 
         countElement.textContent = data.active_devices;
-        document.body.className = data.status;
-
-        if (data.status === "crowded") statusElement.textContent = "Crowded";
-        else if (data.status === "busy") statusElement.textContent = "Busy";
-        else statusElement.textContent = "Normal";
-
+        liveStatus = data.status;
+        updateDisplayedStatus();
         updatedElement.classList.remove("offline");
         updatedElement.textContent = data.updated_ago_s <= 1
           ? "Just now"
@@ -169,6 +242,7 @@ const char INDEX_HTML[] PROGMEM = R"HTML(
     }
 
     refreshStatus();
+    updateArrivalEstimate();
     setInterval(refreshStatus, 10000);
   </script>
 </body>
