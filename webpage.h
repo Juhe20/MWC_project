@@ -47,9 +47,14 @@ const char INDEX_HTML[] PROGMEM = R"HTML(
     .count { margin: 5px 0; font-size: clamp(23px, 6vw, 29px); font-weight: 750; }
     .subtext { margin-top: 7px; color: var(--muted); font-size: 16px; }
     .destination { margin-top: 20px; color: var(--muted); font-size: 15px; }
-    .destination select {
-      margin-left: 6px; padding: 7px 10px; border: 1px solid var(--border);
-      border-radius: 9px; background: var(--card); color: var(--text); font: inherit;
+    .floor-buttons { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; margin-top: 10px; }
+    .floor-button {
+      min-height: 56px; border: 1px solid var(--border); border-radius: 13px;
+      background: var(--card); color: var(--text); font: inherit; font-size: 20px;
+      font-weight: 750; cursor: pointer;
+    }
+    .floor-button[aria-pressed="true"] {
+      border-color: var(--accent); background: var(--accent); color: #fff;
     }
     .eta { margin: 12px 0 0; font-size: 16px; font-weight: 650; line-height: 1.5; white-space: pre-line; }
     .tip { margin: 18px 0; padding: 17px 15px; border-radius: 25px; background: var(--tip); text-align: center; font-size: 15px; font-weight: 700; }
@@ -100,16 +105,13 @@ const char INDEX_HTML[] PROGMEM = R"HTML(
       <div class="status" id="traffic-status">Starting</div>
       <div class="count"><span id="active-device-count">--</span> active devices</div>
       <div class="subtext">Detected near the elevator</div>
-      <label class="destination" for="destination-floor">
-        Going to floor
-        <select id="destination-floor">
-          <option value="" selected disabled>Select floor</option>
-          <option value="2">2</option>
-          <option value="3">3</option>
-          <option value="4">4</option>
-          <option value="5">5</option>
-        </select>
-      </label>
+      <div class="destination">Select a floor</div>
+      <div class="floor-buttons" role="group" aria-label="Select destination floor">
+        <button class="floor-button" type="button" data-floor="2" aria-pressed="false">2</button>
+        <button class="floor-button" type="button" data-floor="3" aria-pressed="false">3</button>
+        <button class="floor-button" type="button" data-floor="4" aria-pressed="false">4</button>
+        <button class="floor-button" type="button" data-floor="5" aria-pressed="false">5</button>
+      </div>
       <p class="eta" id="arrival-estimate" aria-live="polite"></p>
     </section>
 
@@ -137,11 +139,12 @@ const char INDEX_HTML[] PROGMEM = R"HTML(
     const updatedElement = document.getElementById("last-updated");
     const chartElement = document.getElementById("activity-chart");
     const crowdTestButton = document.getElementById("crowd-test");
-    const destinationFloor = document.getElementById("destination-floor");
+    const floorButtons = document.querySelectorAll(".floor-button");
     const arrivalEstimate = document.getElementById("arrival-estimate");
     const crowdStates = ["live", "normal", "busy", "crowded"];
     let crowdTestMode = "live";
     let liveStatus = "normal";
+    let destinationFloor = null;
 
     function formatDuration(seconds) {
       const minutes = Math.floor(seconds / 60);
@@ -152,12 +155,12 @@ const char INDEX_HTML[] PROGMEM = R"HTML(
     }
 
     function updateArrivalEstimate() {
-      if (!destinationFloor.value) {
+      if (destinationFloor === null) {
         arrivalEstimate.textContent = "Select a floor to see the estimated times.";
         return;
       }
 
-      const floor = Number(destinationFloor.value);
+      const floor = destinationFloor;
       const status = crowdTestMode === "live" ? liveStatus : crowdTestMode;
       const floorTravelSeconds = (floor - 1) * 8;
       const elevatorEstimate = status === "crowded"
@@ -186,7 +189,15 @@ const char INDEX_HTML[] PROGMEM = R"HTML(
       updateDisplayedStatus();
     });
 
-    destinationFloor.addEventListener("change", updateArrivalEstimate);
+    floorButtons.forEach(button => {
+      button.addEventListener("click", () => {
+        destinationFloor = Number(button.dataset.floor);
+        floorButtons.forEach(floorButton => {
+          floorButton.setAttribute("aria-pressed", String(floorButton === button));
+        });
+        updateArrivalEstimate();
+      });
+    });
 
     function updateChart(values) {
       chartElement.innerHTML = "";
